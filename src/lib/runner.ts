@@ -15,19 +15,41 @@ let activeBuildId: string | null = null;
 function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, shell: false, stdio: ["ignore", "pipe", "pipe"] });
-    const write = (chunk: Buffer) => log.write(chunk);
-    child.stdout.on("data", write);
-    child.stderr.on("data", write);
+    child.stdout.on("data", chunk => log.write(chunk));
+    child.stderr.on("data", chunk => log.write(chunk));
+    let timedOut = false;
     const timer = setTimeout(() => {
+      timedOut = true;
+      log.write(`\nCommand timeout reached; terminating ${command}.\n`);
       child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 10_000).unref();
-      reject(new Error(`Command timed out after ${timeoutMs}ms: ${command}`));
+      const forceTimer = setTimeout(() => child.kill("SIGKILL"), 10_000);
+      forceTimer.unref();
     }, timeoutMs);
     child.on("error", error => { clearTimeout(timer); reject(error); });
     child.on("close", code => {
       clearTimeout(timer);
-      if (code === 0) resolve();
+      if (timedOut) reject(new Error(`Command timed out after ${timeoutMs}ms: ${command}`));
+      else if (code === 0) resolve();
       else reject(new Error(`Command failed with exit code ${code}: ${command} ${args.join(" ")}`));
+    });
+  });
+}
+
+function runCapture(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, shell: false, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); }, timeoutMs);
+    child.on("error", error => { clearTimeout(timer); reject(error); });
+    child.on("close", code => {
+      clearTimeout(timer);
+      if (timedOut) reject(new Error(`Command timed out: ${command}`));
+      else if (code === 0) resolve(stdout.trim());
+      else reject(new Error(`Command failed (${code}): ${command} ${stderr.slice(-2000)}`));
     });
   });
 }
@@ -46,31 +68,44 @@ export async function startBuild(input: BuildRequest): Promise<BuildRecord> {
   const projectDir = safeRelativePath(input.projectDir);
   const buildTypes = [...new Set(input.buildTypes)] as BuildType[];
   if (!buildTypes.length || buildTypes.some(type => !["debug", "release"].includes(type))) throw new Error("Select debug, release, or both.");
+
+  // Acquire the in-process build lock before any await to prevent concurrent POST races.
   const id = randomUUID();
-  const workspace = path.join(config.dataDir, "workspaces", id);
-  const logFile = logPath(id);
-  const record: BuildRecord = {
-    id, repoUrl: repo.url, owner: repo.owner, repository: repo.repository, branch, projectDir,
-    buildTypes, status: "queued", triggeredBy: input.triggeredBy,
-    commitSha: input.commitSha, createdAt: new Date().toISOString(), artifacts: [], logFile
-  };
   activeBuildId = id;
-  await saveBuild(record);
-  void execute(record, workspace).finally(() => { activeBuildId = null; });
-  return record;
+  try {
+    const workspace = path.join(config.dataDir, "workspaces", id);
+    const record: BuildRecord = {
+      id, repoUrl: repo.url, owner: repo.owner, repository: repo.repository, branch, projectDir,
+      buildTypes, status: "queued", triggeredBy: input.triggeredBy,
+      commitSha: input.commitSha, createdAt: new Date().toISOString(), artifacts: [], logFile: logPath(id)
+    };
+    await saveBuild(record);
+    void execute(record, workspace).finally(() => { if (activeBuildId === id) activeBuildId = null; });
+    return record;
+  } catch (error) {
+    if (activeBuildId === id) activeBuildId = null;
+    throw error;
+  }
 }
 
 async function execute(record: BuildRecord, workspace: string): Promise<void> {
   const startedAt = new Date().toISOString();
   const startedMs = Date.now();
   const log = createWriteStream(record.logFile, { flags: "a", mode: 0o600 });
-  const env = {
-    ...process.env,
+  const home = path.join(config.dataDir, "home");
+  await mkdir(home, { recursive: true });
+  // Do not forward admin/webhook secrets or static AWS credentials into repository-controlled scripts.
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH || "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    HOME: home,
+    LANG: "C.UTF-8",
     CI: "1",
     GRADLE_USER_HOME: path.join(config.dataDir, "cache", "gradle"),
     npm_config_cache: path.join(config.dataDir, "cache", "npm"),
     ANDROID_HOME: process.env.ANDROID_HOME || "/opt/android-sdk",
-    ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT || "/opt/android-sdk"
+    ANDROID_SDK_ROOT: process.env.ANDROID_SDK_ROOT || "/opt/android-sdk",
+    JAVA_HOME: process.env.JAVA_HOME || "/usr/lib/jvm/java-17-openjdk-amd64",
+    TMPDIR: "/tmp"
   };
   const timeout = config.buildTimeoutMs;
   try {
@@ -78,9 +113,14 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     record.startedAt = startedAt;
     await saveBuild(record);
     await mkdir(path.dirname(workspace), { recursive: true });
-    await mkdir(workspace, { recursive: true });
     log.write(`APKDeploy build ${record.id}\nRepository: ${record.repoUrl}\nBranch: ${record.branch}\nProject: ${record.projectDir}\n\n`);
     await run("git", ["clone", "--depth", "1", "--branch", record.branch, record.repoUrl, workspace], path.dirname(workspace), env, log, Math.min(timeout, 180_000));
+    if (record.commitSha) {
+      log.write(`Checking out requested commit ${record.commitSha}\n`);
+      await run("git", ["fetch", "--depth", "1", "origin", record.commitSha], workspace, env, log, Math.min(timeout, 180_000));
+      await run("git", ["checkout", "--detach", "FETCH_HEAD"], workspace, env, log, 30_000);
+    }
+    record.commitSha = await runCapture("git", ["rev-parse", "HEAD"], workspace, env, 30_000);
     const projectRoot = path.resolve(workspace, record.projectDir);
     if (!projectRoot.startsWith(path.resolve(workspace) + path.sep) && projectRoot !== path.resolve(workspace)) throw new Error("Project path escapes workspace.");
     const packageJson = path.join(workspace, "package.json");
@@ -89,6 +129,8 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
       await run("npm", ["install", "--no-audit", "--no-fund"], workspace, env, log, timeout);
     } else if (await existing(mobilePackage)) {
       await run("npm", ["install", "--no-audit", "--no-fund"], projectRoot, env, log, timeout);
+    } else {
+      throw new Error("No package.json found in the repository root or selected project directory.");
     }
     await run("npx", ["expo", "prebuild", "--platform", "android", "--no-install", "--non-interactive"], projectRoot, env, log, timeout);
     const androidDir = path.join(projectRoot, "android");
@@ -100,7 +142,7 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     for (const type of record.buildTypes) {
       const apk = path.join(androidDir, "app", "build", "outputs", "apk", type, `app-${type}.apk`);
       if (!(await existing(apk))) throw new Error(`Expected APK was not created: ${apk}`);
-      record.artifacts.push(await uploadArtifact(apk, id));
+      record.artifacts.push(await uploadArtifact(apk, record.id));
     }
     record.status = "success";
     log.write("\nBuild completed successfully. APKs uploaded to S3.\n");
@@ -113,7 +155,6 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     record.durationMs = Date.now() - startedMs;
     await saveBuild(record);
     log.end();
-    // Keep the worktree only long enough to upload and preserve logs; dependencies live in caches.
     await rm(workspace, { recursive: true, force: true }).catch(() => undefined);
   }
 }
