@@ -20,7 +20,7 @@ RUN mkdir -p ${ANDROID_HOME}/cmdline-tools && \
     rm -rf /tmp/android-tools /tmp/android-tools.zip && \
     yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true && \
     ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager \
-      "platform-tools" "platforms;android-37" "build-tools;37.0.0" >/dev/null
+      "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" >/dev/null
 
 ENV PATH=${PATH}:${ANDROID_HOME}/platform-tools:${ANDROID_HOME}/cmdline-tools/latest/bin
 
