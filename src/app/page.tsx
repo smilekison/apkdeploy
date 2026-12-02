@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Artifact = { fileName: string; s3Key: string; size: number; sha256: string };
-type Build = { id: string; owner: string; repository: string; repoUrl: string; branch: string; projectDir: string; buildTypes: string[]; status: string; stage?: string; progress?: number; triggeredBy: string; createdAt: string; durationMs?: number; artifacts: Artifact[]; error?: string };
+type Build = { id: string; owner: string; repository: string; repoUrl: string; branch: string; commitSha?: string; projectDir: string; buildTypes: string[]; status: string; stage?: string; progress?: number; triggeredBy: string; createdAt: string; durationMs?: number; artifacts: Artifact[]; error?: string };
 const tokenKey = "apkdeploy_admin_token";
 
 export default function Home() {
@@ -115,11 +115,30 @@ export default function Home() {
         <div className="notice"><b>Build engine</b><br/>Single container · single active build<br/>Persistent Gradle and npm caches</div>
       </div>
     </section>
+    {active && <section className="panel" style={{marginTop:18,border:"1px solid #36536a",background:"linear-gradient(120deg,#111e2c,#101722)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+        <div>
+          <div className="eyebrow">Currently building</div>
+          <h2 style={{margin:"5px 0 8px"}}>{active.owner}/{active.repository}</h2>
+          <div className="muted">{active.branch} · {active.buildTypes.join(" + ")} · {active.stage || active.status}</div>
+        </div>
+        <span className={`status ${active.status}`}>{active.status}</span>
+      </div>
+      <div style={{marginTop:14,padding:12,background:"#0b121c",borderRadius:9,border:"1px solid #26384b"}}>
+        <div style={{fontSize:10,textTransform:"uppercase",letterSpacing:".08em",color:"#8296ac",marginBottom:6}}>GitHub commit being built</div>
+        {active.commitSha
+          ? <a href={`https://github.com/${active.owner}/${active.repository}/commit/${active.commitSha}`} target="_blank" rel="noreferrer" style={{fontFamily:"'DM Mono',monospace",fontSize:13,color:"#83d8c1",textDecoration:"none",wordBreak:"break-all"}}>{active.commitSha.slice(0,12)} ↗ <span style={{color:"#8296ac",fontSize:11}}>({active.commitSha})</span></a>
+          : <span className="muted">{active.status === "queued" ? "Waiting for the build worker…" : "Resolving the branch to a commit SHA during checkout…"}</span>}
+      </div>
+      <div style={{marginTop:12,display:"flex",justifyContent:"space-between",fontSize:11,color:"#9fb0c4",marginBottom:6}}><span>{active.stage || active.status}</span><b>{active.progress ?? 0}%</b></div>
+      <div style={{height:7,background:"#263244",borderRadius:99,overflow:"hidden"}}><div style={{height:"100%",width:`${active.progress ?? 0}%`,background:"#67d5b2",transition:"width .4s"}} /></div>
+    </section>}
     <section className="panel" style={{marginTop:18}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}><h2 style={{margin:0}}>Recent builds</h2><button className="btn secondary" onClick={() => void refresh()}>Refresh</button></div>
       <div className="buildlist">
         {builds.length === 0 ? <div className="empty">No builds yet. Start with the DeepSleep repository above.</div> : builds.map(build => <article className="build" key={build.id}>
           <div style={{minWidth:0,flex:1}}><strong>{build.owner}/{build.repository}</strong><small>{build.branch} · {build.buildTypes.join(" + ")} · {new Date(build.createdAt).toLocaleString()}</small>
+            {build.commitSha && <div style={{marginTop:5,fontSize:11,fontFamily:"'DM Mono',monospace"}}><span style={{color:"#8296ac"}}>Commit · </span><a href={`https://github.com/${build.owner}/${build.repository}/commit/${build.commitSha}`} target="_blank" rel="noreferrer" style={{color:"#83d8c1",textDecoration:"none"}}>{build.commitSha.slice(0,12)} ↗</a></div>}
             {build.artifacts.map(artifact => <a className="artifact" href="#" key={artifact.s3Key} onClick={e => {e.preventDefault();void download(build.id,artifact.s3Key);}}>↓ {artifact.fileName} ({(artifact.size/1024/1024).toFixed(1)} MB)</a>)}
             {build.error && <div className="error">{build.error}</div>}
             <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="btn secondary" style={{marginTop:8,padding:"6px 9px",fontSize:11}} onClick={() => void showLogs(build.id,"combined")}>{build.status === "running" ? "Live terminal" : "View logs"}</button><button className="btn secondary" style={{marginTop:8,padding:"6px 9px",fontSize:11}} onClick={() => void showLogs(build.id,"stderr")}>Errors only</button></div>\n            {(build.status === "running" || build.status === "queued") && <div style={{marginTop:10}}><div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"#9fb0c4",marginBottom:6}}><span>{build.stage || build.status}</span><b>{build.progress ?? 0}%</b></div><div style={{height:7,background:"#263244",borderRadius:99,overflow:"hidden"}}><div style={{height:"100%",width:`${build.progress ?? 0}%`,background:"#67d5b2",transition:"width .4s"}} /></div></div>}
