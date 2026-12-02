@@ -145,7 +145,7 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     await run("chmod", ["u+x", gradle], androidDir, env, log, errors, 30_000);
     const tasks = record.buildTypes.map(type => type === "debug" ? "assembleDebug" : "assembleRelease");
     await stage("gradle", 55, `Running Gradle tasks: ${tasks.join(", ")}`);
-    await run("./gradlew", ["--no-daemon", "--stacktrace", "--console=plain", "--warning-mode=all", ...tasks], androidDir, env, log, errors, timeout);
+    await run("./gradlew", ["--no-daemon", "--stacktrace", "--info", "--console=plain", "--warning-mode=all", ...tasks], androidDir, env, log, errors, timeout);
     await stage("uploading", 90, "Uploading APK artifacts to S3");
     for (const type of record.buildTypes) {
       const apk = path.join(androidDir, "app", "build", "outputs", "apk", type, `app-${type}.apk`);
@@ -167,6 +167,10 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     await saveBuild(record);
     log.end();
     errors.end();
-    await rm(workspace, { recursive: true, force: true }).catch(() => undefined);
+    if (record.status === "success") {
+      await rm(workspace, { recursive: true, force: true }).catch(() => undefined);
+    } else {
+      log.write(`Failed workspace retained for diagnosis: ${workspace}\\n`);
+    }
   }
 }
