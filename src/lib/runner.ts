@@ -94,7 +94,7 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
   const log = createWriteStream(record.logFile, { flags: "a", mode: 0o600 });
   const errors = createWriteStream(record.stderrFile || stderrPath(record.id), { flags: "a", mode: 0o600 });
   record.stderrFile = record.stderrFile || stderrPath(record.id);
-  const stage = async (name: BuildRecord["stage"], progress: number, message: string) => { record.stage = name; record.progress = progress; log.write(`\\n[PROGRESS ${progress}%] ${message}\\n`); await saveBuild(record); };
+  const stage = async (name: BuildRecord["stage"], progress: number, message: string) => { record.stage = name; record.progress = progress; log.write(`\n[PROGRESS ${progress}%] ${message}\n`); await saveBuild(record); };
   const home = path.join(config.dataDir, "home");
   await mkdir(home, { recursive: true });
   // Do not forward admin/webhook secrets or static AWS credentials into repository-controlled scripts.
