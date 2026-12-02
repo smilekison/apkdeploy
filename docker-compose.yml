@@ -1,0 +1,30 @@
+services:
+  apkdeploy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: apkdeploy:latest
+    container_name: apkdeploy
+    restart: unless-stopped
+    init: true
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-smk-apkdeploy}
+      S3_PREFIX: ${S3_PREFIX:-apkdeploy/}
+    volumes:
+      - apkdeploy-data:/data
+    # Builds are memory/disk intensive; tune against actual EC2 instance capacity.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+volumes:
+  apkdeploy-data:
+    name: apkdeploy-data
