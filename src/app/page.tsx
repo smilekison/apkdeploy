@@ -13,7 +13,8 @@ export default function Home() {
   const [projectDir, setProjectDir] = useState("apps/mobile");
   const [types, setTypes] = useState<string[]>(["debug"]);
   const [builds, setBuilds] = useState<Build[]>([]);
-  const [logs, setLogs] = useState<{id:string;text:string;stream:"combined"|"stderr"}|null>(null);\n  const [copiedLogs, setCopiedLogs] = useState(false);
+  const [logs, setLogs] = useState<{id:string;text:string;stream:"combined"|"stderr"}|null>(null);
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
