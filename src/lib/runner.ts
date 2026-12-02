@@ -1,7 +1,7 @@
 import "server-only";
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { config } from "./config";
@@ -113,6 +113,14 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
   };
   const timeout = config.buildTimeoutMs;
   try {
+    const memoryLimitRaw = await readFile("/sys/fs/cgroup/memory.max", "utf8").catch(() => "max");
+    const memoryCurrentRaw = await readFile("/sys/fs/cgroup/memory.current", "utf8").catch(() => "unknown");
+    const memoryLimitBytes = Number(memoryLimitRaw.trim());
+    const memoryLimitMb = Number.isFinite(memoryLimitBytes) && memoryLimitBytes > 0 ? Math.floor(memoryLimitBytes / 1024 / 1024) : null;
+    const memoryCurrentMb = Number(memoryCurrentRaw.trim()) / 1024 / 1024;
+    const gradleHeapMb = memoryLimitMb ? Math.max(768, Math.min(2048, Math.floor(memoryLimitMb * 0.45))) : 1536;
+    log.write(`Container memory limit: ${memoryLimitMb ? memoryLimitMb + " MB" : "not reported"}; current usage: ${Number.isFinite(memoryCurrentMb) ? Math.round(memoryCurrentMb) + " MB" : "unknown"}; Gradle heap: ${gradleHeapMb} MB; workers: 1\\n`);
+
     record.status = "running";
     record.startedAt = startedAt;
     await stage("cloning", 5, "Cloning repository");
@@ -138,14 +146,23 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
       throw new Error("No package.json found in the repository root or selected project directory.");
     }
     await stage("prebuilding", 40, "Generating native Android project with Expo");
-    await run("npx", ["expo", "prebuild", "--platform", "android", "--no-install", "--non-interactive"], projectRoot, env, log, errors, timeout);
+    await run("npx", ["expo", "prebuild", "--platform", "android", "--no-install"], projectRoot, env, log, errors, timeout);
     const androidDir = path.join(projectRoot, "android");
     const gradle = path.join(androidDir, "gradlew");
     if (!(await existing(gradle))) throw new Error("Expo prebuild did not create android/gradlew.");
     await run("chmod", ["u+x", gradle], androidDir, env, log, errors, 30_000);
     const tasks = record.buildTypes.map(type => type === "debug" ? "assembleDebug" : "assembleRelease");
     await stage("gradle", 55, `Running Gradle tasks: ${tasks.join(", ")}`);
-    await run("./gradlew", ["--no-daemon", "--stacktrace", "--info", "--console=plain", "--warning-mode=all", ...tasks], androidDir, env, log, errors, timeout);
+    const gradleArgs = [
+      "--no-daemon", "--stacktrace", "--info", "--console=plain", "--warning-mode=all",
+      "--max-workers=1", "--no-parallel",
+      "-Pkotlin.compiler.execution.strategy=in-process",
+      `-Dorg.gradle.jvmargs=-Xmx${gradleHeapMb}m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8`
+    ];
+    for (const task of tasks) {
+      log.write(`\\nStarting Gradle task: ${task}\\n`);
+      await run("./gradlew", [...gradleArgs, task], androidDir, env, log, errors, timeout);
+    }
     await stage("uploading", 90, "Uploading APK artifacts to S3");
     for (const type of record.buildTypes) {
       const apk = path.join(androidDir, "app", "build", "outputs", "apk", type, `app-${type}.apk`);
