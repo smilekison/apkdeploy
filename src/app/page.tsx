@@ -65,13 +65,22 @@ export default function Home() {
     } catch (e) { setError(e instanceof Error ? e.message : "Download failed"); }
   }
 
-  async function showLogs(buildId: string) {
+  const showLogs = useCallback(async (buildId: string, stream: "combined" | "stderr" = "combined") => {
     try {
-      const response = await fetch(`/api/builds/${buildId}/logs`, { headers: { Authorization: `Bearer ${token}` } });
+      const suffix = stream === "stderr" ? "?stream=stderr" : "";
+      const response = await fetch(`/api/builds/${buildId}/logs${suffix}`, {
+        headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-cache" }
+      });
       if (!response.ok) throw new Error("Could not load build logs");
-      setLogs({ id: buildId, text: await response.text() });
+      setLogs({ id: buildId, text: await response.text(), stream });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load logs"); }
-  }
+  }, [token]);
+
+  useEffect(() => {
+    if (!active || !logs || logs.id !== active.id) return;
+    const timer = window.setInterval(() => void showLogs(active.id, logs.stream), 1200);
+    return () => window.clearInterval(timer);
+  }, [active, logs?.id, logs?.stream, showLogs]);
 
   function toggle(type: string) {
     setTypes(current => current.includes(type) ? current.filter(t => t !== type) : [...current, type]);
