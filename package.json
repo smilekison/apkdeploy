@@ -6,7 +6,8 @@
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.850.0",
@@ -22,6 +23,7 @@
     "@types/react-dom": "^19.1.0",
     "eslint": "^9.31.0",
     "eslint-config-next": "^15.4.0",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "@eslint/eslintrc": "^3.3.1"
   }
 }
