@@ -46,3 +46,7 @@ export async function saveBuild(record: BuildRecord): Promise<void> {
 export function logPath(id: string) {
   return path.join(config.dataDir, "logs", `${id}.log`);
 }
+
+export function stderrPath(id: string) {
+  return path.join(config.dataDir, "logs", `${id}.stderr.log`);
+}
