@@ -5,18 +5,18 @@ import { mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { config } from "./config";
-import { logPath, saveBuild } from "./store";
+import { logPath, stderrPath, saveBuild } from "./store";
 import { parseGithubUrl, safeRelativePath } from "./github";
 import { uploadArtifact } from "./s3";
 import type { BuildRecord, BuildRequest, BuildType } from "./types";
 
 let activeBuildId: string | null = null;
 
-function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, timeoutMs: number): Promise<void> {
+function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, log: NodeJS.WritableStream, stderrLog: NodeJS.WritableStream, timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, shell: false, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", chunk => log.write(chunk));
-    child.stderr.on("data", chunk => log.write(chunk));
+    child.stderr.on("data", chunk => { log.write(`[STDERR] ${chunk.toString()}`); stderrLog.write(chunk); });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -92,6 +92,9 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
   const startedAt = new Date().toISOString();
   const startedMs = Date.now();
   const log = createWriteStream(record.logFile, { flags: "a", mode: 0o600 });
+  const errors = createWriteStream(record.stderrFile || stderrPath(record.id), { flags: "a", mode: 0o600 });
+  record.stderrFile = record.stderrFile || stderrPath(record.id);
+  const stage = async (name: BuildRecord["stage"], progress: number, message: string) => { record.stage = name; record.progress = progress; log.write(`\\n[PROGRESS ${progress}%] ${message}\\n`); await saveBuild(record); };
   const home = path.join(config.dataDir, "home");
   await mkdir(home, { recursive: true });
   // Do not forward admin/webhook secrets or static AWS credentials into repository-controlled scripts.
@@ -112,43 +115,50 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
   try {
     record.status = "running";
     record.startedAt = startedAt;
-    await saveBuild(record);
+    await stage("cloning", 5, "Cloning repository");
     await mkdir(path.dirname(workspace), { recursive: true });
     log.write(`APKDeploy build ${record.id}\nRepository: ${record.repoUrl}\nBranch: ${record.branch}\nProject: ${record.projectDir}\n\n`);
-    await run("git", ["clone", "--depth", "1", "--branch", record.branch, record.repoUrl, workspace], path.dirname(workspace), env, log, Math.min(timeout, 180_000));
+    await run("git", ["clone", "--depth", "1", "--branch", record.branch, record.repoUrl, workspace], path.dirname(workspace), env, log, errors, Math.min(timeout, 180_000));
     if (record.commitSha) {
       log.write(`Checking out requested commit ${record.commitSha}\n`);
-      await run("git", ["fetch", "--depth", "1", "origin", record.commitSha], workspace, env, log, Math.min(timeout, 180_000));
-      await run("git", ["checkout", "--detach", "FETCH_HEAD"], workspace, env, log, 30_000);
+      await run("git", ["fetch", "--depth", "1", "origin", record.commitSha], workspace, env, log, errors, Math.min(timeout, 180_000));
+      await run("git", ["checkout", "--detach", "FETCH_HEAD"], workspace, env, log, errors, 30_000);
     }
     record.commitSha = await runCapture("git", ["rev-parse", "HEAD"], workspace, env, 30_000);
     const projectRoot = path.resolve(workspace, record.projectDir);
     if (!projectRoot.startsWith(path.resolve(workspace) + path.sep) && projectRoot !== path.resolve(workspace)) throw new Error("Project path escapes workspace.");
     const packageJson = path.join(workspace, "package.json");
     const mobilePackage = path.join(projectRoot, "package.json");
+    await stage("installing", 20, "Installing npm dependencies");
     if (await existing(packageJson)) {
-      await run("npm", ["install", "--no-audit", "--no-fund"], workspace, env, log, timeout);
+      await run("npm", ["install", "--no-audit", "--no-fund"], workspace, env, log, errors, timeout);
     } else if (await existing(mobilePackage)) {
-      await run("npm", ["install", "--no-audit", "--no-fund"], projectRoot, env, log, timeout);
+      await run("npm", ["install", "--no-audit", "--no-fund"], projectRoot, env, log, errors, timeout);
     } else {
       throw new Error("No package.json found in the repository root or selected project directory.");
     }
-    await run("npx", ["expo", "prebuild", "--platform", "android", "--no-install", "--non-interactive"], projectRoot, env, log, timeout);
+    await stage("prebuilding", 40, "Generating native Android project with Expo");
+    await run("npx", ["expo", "prebuild", "--platform", "android", "--no-install", "--non-interactive"], projectRoot, env, log, errors, timeout);
     const androidDir = path.join(projectRoot, "android");
     const gradle = path.join(androidDir, "gradlew");
     if (!(await existing(gradle))) throw new Error("Expo prebuild did not create android/gradlew.");
-    await run("chmod", ["u+x", gradle], androidDir, env, log, 30_000);
+    await run("chmod", ["u+x", gradle], androidDir, env, log, errors, 30_000);
     const tasks = record.buildTypes.map(type => type === "debug" ? "assembleDebug" : "assembleRelease");
-    await run("./gradlew", ["--no-daemon", "--stacktrace", ...tasks], androidDir, env, log, timeout);
+    await stage("gradle", 55, `Running Gradle tasks: ${tasks.join(", ")}`);
+    await run("./gradlew", ["--no-daemon", "--stacktrace", "--console=plain", "--warning-mode=all", ...tasks], androidDir, env, log, errors, timeout);
+    await stage("uploading", 90, "Uploading APK artifacts to S3");
     for (const type of record.buildTypes) {
       const apk = path.join(androidDir, "app", "build", "outputs", "apk", type, `app-${type}.apk`);
       if (!(await existing(apk))) throw new Error(`Expected APK was not created: ${apk}`);
       record.artifacts.push(await uploadArtifact(apk, record.id));
     }
     record.status = "success";
+    record.stage = "complete";
+    record.progress = 100;
     log.write("\nBuild completed successfully. APKs uploaded to S3.\n");
   } catch (error) {
     record.status = "failed";
+    record.stage = "failed";
     record.error = error instanceof Error ? error.message : "Unknown build failure";
     log.write(`\nBUILD FAILED: ${record.error}\n`);
   } finally {
@@ -156,6 +166,7 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     record.durationMs = Date.now() - startedMs;
     await saveBuild(record);
     log.end();
+    errors.end();
     await rm(workspace, { recursive: true, force: true }).catch(() => undefined);
   }
 }
