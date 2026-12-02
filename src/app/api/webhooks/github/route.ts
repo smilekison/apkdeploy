@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyWebhook, parseGithubUrl } from "@/lib/github";
 import { startBuild } from "@/lib/runner";
+import { config } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
     const build = await startBuild({
       repoUrl: `https://github.com/${parsed.owner}/${parsed.repository}`,
       branch: payload.ref.slice("refs/heads/".length),
-      projectDir: ".",
+      projectDir: process.env.DEFAULT_PROJECT_DIR || "apps/mobile",
       buildTypes: ["debug"],
       triggeredBy: "webhook",
       commitSha: payload.after
