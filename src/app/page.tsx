@@ -13,7 +13,7 @@ export default function Home() {
   const [projectDir, setProjectDir] = useState("apps/mobile");
   const [types, setTypes] = useState<string[]>(["debug"]);
   const [builds, setBuilds] = useState<Build[]>([]);
-  const [logs, setLogs] = useState<{id:string;text:string;stream:"combined"|"stderr"}|null>(null);
+  const [logs, setLogs] = useState<{id:string;text:string;stream:"combined"|"stderr"}|null>(null);\n  const [copiedLogs, setCopiedLogs] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -82,6 +82,26 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, [active, logs?.id, logs?.stream, showLogs]);
 
+  async function copyLogs() {
+    if (!logs) return;
+    try {
+      await navigator.clipboard.writeText(logs.text);
+      setCopiedLogs(true);
+      window.setTimeout(() => setCopiedLogs(false), 1800);
+    } catch { setError("Clipboard access was blocked. Use Download log instead."); }
+  }
+
+  function downloadLogs() {
+    if (!logs) return;
+    const blob = new Blob([logs.text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `apkdeploy-${logs.id}-${logs.stream}.log`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   function toggle(type: string) {
     setTypes(current => current.includes(type) ? current.filter(t => t !== type) : [...current, type]);
   }
@@ -146,7 +166,7 @@ export default function Home() {
         </article>)}
       </div>
     </section>
-    {logs && <section className="panel" style={{marginTop:18}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><h2>{logs.stream === "stderr" ? "Errors only" : "Build terminal"} · {logs.id.slice(0,8)}</h2><div style={{display:"flex",gap:8}}><button className="btn secondary" onClick={()=>void showLogs(logs.id,"combined")}>All output</button><button className="btn secondary" onClick={()=>void showLogs(logs.id,"stderr")}>Errors only</button><button className="btn secondary" onClick={()=>setLogs(null)}>Close</button></div></div><pre style={{whiteSpace:"pre-wrap",overflowX:"auto",maxHeight:480,overflowY:"auto",font:"11px 'DM Mono',monospace",lineHeight:1.55,color:"#bfd0e2",background:"#080e16",padding:14,borderRadius:9}}>{logs.text || (logs.stream === "stderr" ? "No stderr output captured yet." : "Waiting for build output…")}</pre></section>}
+    {logs && <section className="panel" style={{marginTop:18}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><h2>{logs.stream === "stderr" ? "Errors only" : "Build terminal"} · {logs.id.slice(0,8)}</h2><div style={{display:"flex",gap:8}}><button className="btn secondary" onClick={()=>void showLogs(logs.id,"combined")}>All output</button><button className="btn secondary" onClick={()=>void showLogs(logs.id,"stderr")}>Errors only</button><button className="btn secondary" onClick={()=>void copyLogs()}>{copiedLogs ? "Copied!" : "Copy log"}</button><button className="btn secondary" onClick={downloadLogs}>Download .txt</button><button className="btn secondary" onClick={()=>setLogs(null)}>Close</button></div></div><pre style={{whiteSpace:"pre-wrap",overflowX:"auto",maxHeight:480,overflowY:"auto",font:"11px 'DM Mono',monospace",lineHeight:1.55,color:"#bfd0e2",background:"#080e16",padding:14,borderRadius:9}}>{logs.text || (logs.stream === "stderr" ? "No stderr output captured yet." : "Waiting for build output…")}</pre></section>}
     <footer className="footer"><span>APKDeploy MVP · Build jobs run in this container</span><span>AutoDeploy remains unchanged</span></footer>
   </main>;
 }
