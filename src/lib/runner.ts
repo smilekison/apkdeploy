@@ -165,12 +165,12 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     record.finishedAt = new Date().toISOString();
     record.durationMs = Date.now() - startedMs;
     await saveBuild(record);
-    log.end();
-    errors.end();
     if (record.status === "success") {
       await rm(workspace, { recursive: true, force: true }).catch(() => undefined);
     } else {
       log.write(`Failed workspace retained for diagnosis: ${workspace}\\n`);
     }
+    log.end();
+    errors.end();
   }
 }
