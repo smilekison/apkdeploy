@@ -22,8 +22,14 @@ export function assertRuntimeConfig() {
   if (!config.adminToken || config.adminToken.length < 24) {
     throw new Error("APKDEPLOY_ADMIN_TOKEN must be set to at least 24 characters.");
   }
+  if (!config.webhookSecret || config.webhookSecret.length < 24) {
+    throw new Error("GITHUB_WEBHOOK_SECRET must be set to at least 24 characters.");
+  }
   if (!Number.isFinite(config.buildTimeoutMs) || config.buildTimeoutMs < 60_000) {
     throw new Error("BUILD_TIMEOUT_MS must be at least 60000.");
+  }
+  if (!Number.isInteger(config.maxRetainedBuilds) || config.maxRetainedBuilds < 1) {
+    throw new Error("MAX_RETAINED_BUILDS must be a positive integer.");
   }
   required("S3_BUCKET");
 }
