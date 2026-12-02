@@ -13,6 +13,7 @@ export default function Home() {
   const [projectDir, setProjectDir] = useState("apps/mobile");
   const [types, setTypes] = useState<string[]>(["debug"]);
   const [builds, setBuilds] = useState<Build[]>([]);
+  const [logs, setLogs] = useState<{id:string;text:string}|null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -60,8 +61,16 @@ export default function Home() {
   async function download(buildId: string, key: string) {
     try {
       const data = await api(`/api/builds/${buildId}/download?key=${encodeURIComponent(key)}`);
-      window.open(data.url, "_blank", "noopener,noreferrer");
+      window.location.assign(data.url);
     } catch (e) { setError(e instanceof Error ? e.message : "Download failed"); }
+  }
+
+  async function showLogs(buildId: string) {
+    try {
+      const response = await fetch(`/api/builds/${buildId}/logs`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error("Could not load build logs");
+      setLogs({ id: buildId, text: await response.text() });
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load logs"); }
   }
 
   function toggle(type: string) {
@@ -86,7 +95,7 @@ export default function Home() {
         </div>
         <div className="checks"><label><input type="checkbox" checked={types.includes("debug")} onChange={() => toggle("debug")}/> Debug APK</label><label><input type="checkbox" checked={types.includes("release")} onChange={() => toggle("release")}/> Release APK</label></div>
         <button className="btn" disabled={loading || !!active || types.length === 0} onClick={start}>{loading ? "Starting…" : active ? "Build in progress…" : "▶  Start build"}</button>
-        <div className="notice">Expo / React Native projects are supported in this MVP. For DeepSleep, keep the project directory set to <b>apps/mobile</b>. Release builds use the repository's Android signing configuration; APKDeploy does not create or store signing keys.</div>
+        <div className="notice">Expo / React Native projects are supported in this MVP. For DeepSleep, keep the project directory set to <b>apps/mobile</b>. Release builds require valid Android signing configuration in the source repository.</div>
         {error && <p className="error">{error}</p>}
       </div>
       <div className="panel">
@@ -101,13 +110,15 @@ export default function Home() {
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}><h2 style={{margin:0}}>Recent builds</h2><button className="btn secondary" onClick={() => void refresh()}>Refresh</button></div>
       <div className="buildlist">
         {builds.length === 0 ? <div className="empty">No builds yet. Start with the DeepSleep repository above.</div> : builds.map(build => <article className="build" key={build.id}>
-          <div style={{minWidth:0}}><strong>{build.owner}/{build.repository}</strong><small>{build.branch} · {build.buildTypes.join(" + ")} · {new Date(build.createdAt).toLocaleString()}</small>
+          <div style={{minWidth:0,flex:1}}><strong>{build.owner}/{build.repository}</strong><small>{build.branch} · {build.buildTypes.join(" + ")} · {new Date(build.createdAt).toLocaleString()}</small>
             {build.artifacts.map(artifact => <a className="artifact" href="#" key={artifact.s3Key} onClick={e => {e.preventDefault();void download(build.id,artifact.s3Key);}}>↓ {artifact.fileName} ({(artifact.size/1024/1024).toFixed(1)} MB)</a>)}
             {build.error && <div className="error">{build.error}</div>}
+            <div><button className="btn secondary" style={{marginTop:8,padding:"6px 9px",fontSize:11}} onClick={() => void showLogs(build.id)}>View logs</button></div>
           </div><span className={`status ${build.status}`}>{build.status}</span>
         </article>)}
       </div>
     </section>
+    {logs && <section className="panel" style={{marginTop:18}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><h2>Build log · {logs.id.slice(0,8)}</h2><button className="btn secondary" onClick={()=>setLogs(null)}>Close</button></div><pre style={{whiteSpace:"pre-wrap",overflowX:"auto",maxHeight:480,overflowY:"auto",font:"11px 'DM Mono',monospace",lineHeight:1.55,color:"#bfd0e2",background:"#080e16",padding:14,borderRadius:9}}>{logs.text || "No log output yet."}</pre></section>}
     <footer className="footer"><span>APKDeploy MVP · Build jobs run in this container</span><span>AutoDeploy remains unchanged</span></footer>
   </main>;
 }
