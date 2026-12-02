@@ -16,6 +16,7 @@ services:
       AWS_REGION: ${AWS_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:-smk-apkdeploy}
       S3_PREFIX: ${S3_PREFIX:-apkdeploy/}
+      DEFAULT_PROJECT_DIR: ${DEFAULT_PROJECT_DIR:-apps/mobile}
     volumes:
       - apkdeploy-data:/data
     # Builds are memory/disk intensive; tune against actual EC2 instance capacity.
