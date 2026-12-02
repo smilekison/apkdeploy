@@ -118,7 +118,7 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     const memoryLimitBytes = Number(memoryLimitRaw.trim());
     const memoryLimitMb = Number.isFinite(memoryLimitBytes) && memoryLimitBytes > 0 ? Math.floor(memoryLimitBytes / 1024 / 1024) : null;
     const memoryCurrentMb = Number(memoryCurrentRaw.trim()) / 1024 / 1024;
-    const gradleHeapMb = memoryLimitMb ? Math.max(512, Math.min(1536, Math.floor(memoryLimitMb * 0.30))) : 1024;
+    const gradleHeapMb = memoryLimitMb ? Math.max(384, Math.min(1536, Math.floor(memoryLimitMb * 0.25))) : 1024;
     const metaspaceMb = memoryLimitMb && memoryLimitMb <= 4096 ? 256 : 384;
     const gradleJvmArgs = `-Xmx${gradleHeapMb}m -XX:MaxMetaspaceSize=${metaspaceMb}m -Dfile.encoding=UTF-8`;
     log.write(`Container memory limit: ${memoryLimitMb ? memoryLimitMb + " MB" : "not reported"}; current usage: ${Number.isFinite(memoryCurrentMb) ? Math.round(memoryCurrentMb) + " MB" : "unknown"}; Gradle heap: ${gradleHeapMb} MB; metaspace: ${metaspaceMb} MB; workers: 1\\n`);
