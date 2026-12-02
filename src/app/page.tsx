@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Artifact = { fileName: string; s3Key: string; size: number; sha256: string };
-type Build = { id: string; owner: string; repository: string; repoUrl: string; branch: string; projectDir: string; buildTypes: string[]; status: string; triggeredBy: string; createdAt: string; durationMs?: number; artifacts: Artifact[]; error?: string };
+type Build = { id: string; owner: string; repository: string; repoUrl: string; branch: string; projectDir: string; buildTypes: string[]; status: string; stage?: string; progress?: number; triggeredBy: string; createdAt: string; durationMs?: number; artifacts: Artifact[]; error?: string };
 const tokenKey = "apkdeploy_admin_token";
 
 export default function Home() {
@@ -13,7 +13,7 @@ export default function Home() {
   const [projectDir, setProjectDir] = useState("apps/mobile");
   const [types, setTypes] = useState<string[]>(["debug"]);
   const [builds, setBuilds] = useState<Build[]>([]);
-  const [logs, setLogs] = useState<{id:string;text:string}|null>(null);
+  const [logs, setLogs] = useState<{id:string;text:string;stream:"combined"|"stderr"}|null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -113,12 +113,12 @@ export default function Home() {
           <div style={{minWidth:0,flex:1}}><strong>{build.owner}/{build.repository}</strong><small>{build.branch} · {build.buildTypes.join(" + ")} · {new Date(build.createdAt).toLocaleString()}</small>
             {build.artifacts.map(artifact => <a className="artifact" href="#" key={artifact.s3Key} onClick={e => {e.preventDefault();void download(build.id,artifact.s3Key);}}>↓ {artifact.fileName} ({(artifact.size/1024/1024).toFixed(1)} MB)</a>)}
             {build.error && <div className="error">{build.error}</div>}
-            <div><button className="btn secondary" style={{marginTop:8,padding:"6px 9px",fontSize:11}} onClick={() => void showLogs(build.id)}>View logs</button></div>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="btn secondary" style={{marginTop:8,padding:"6px 9px",fontSize:11}} onClick={() => void showLogs(build.id,"combined")}>{build.status === "running" ? "Live terminal" : "View logs"}</button><button className="btn secondary" style={{marginTop:8,padding:"6px 9px",fontSize:11}} onClick={() => void showLogs(build.id,"stderr")}>Errors only</button></div>\n            {(build.status === "running" || build.status === "queued") && <div style={{marginTop:10}}><div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"#9fb0c4",marginBottom:6}}><span>{build.stage || build.status}</span><b>{build.progress ?? 0}%</b></div><div style={{height:7,background:"#263244",borderRadius:99,overflow:"hidden"}}><div style={{height:"100%",width:`${build.progress ?? 0}%`,background:"#67d5b2",transition:"width .4s"}} /></div></div>}
           </div><span className={`status ${build.status}`}>{build.status}</span>
         </article>)}
       </div>
     </section>
-    {logs && <section className="panel" style={{marginTop:18}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><h2>Build log · {logs.id.slice(0,8)}</h2><button className="btn secondary" onClick={()=>setLogs(null)}>Close</button></div><pre style={{whiteSpace:"pre-wrap",overflowX:"auto",maxHeight:480,overflowY:"auto",font:"11px 'DM Mono',monospace",lineHeight:1.55,color:"#bfd0e2",background:"#080e16",padding:14,borderRadius:9}}>{logs.text || "No log output yet."}</pre></section>}
+    {logs && <section className="panel" style={{marginTop:18}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><h2>{logs.stream === "stderr" ? "Errors only" : "Build terminal"} · {logs.id.slice(0,8)}</h2><div style={{display:"flex",gap:8}}><button className="btn secondary" onClick={()=>void showLogs(logs.id,"combined")}>All output</button><button className="btn secondary" onClick={()=>void showLogs(logs.id,"stderr")}>Errors only</button><button className="btn secondary" onClick={()=>setLogs(null)}>Close</button></div></div><pre style={{whiteSpace:"pre-wrap",overflowX:"auto",maxHeight:480,overflowY:"auto",font:"11px 'DM Mono',monospace",lineHeight:1.55,color:"#bfd0e2",background:"#080e16",padding:14,borderRadius:9}}>{logs.text || (logs.stream === "stderr" ? "No stderr output captured yet." : "Waiting for build output…")}</pre></section>}
     <footer className="footer"><span>APKDeploy MVP · Build jobs run in this container</span><span>AutoDeploy remains unchanged</span></footer>
   </main>;
 }
