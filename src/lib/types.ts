@@ -1,5 +1,6 @@
 export type BuildType = "debug" | "release";
 export type BuildStatus = "queued" | "running" | "success" | "failed";
+export type BuildStage = "queued" | "cloning" | "installing" | "prebuilding" | "gradle" | "uploading" | "complete" | "failed";
 
 export interface BuildRequest {
   repoUrl: string;
@@ -27,6 +28,9 @@ export interface BuildRecord {
   commitSha?: string;
   buildTypes: BuildType[];
   status: BuildStatus;
+  stage?: BuildStage;
+  progress?: number;
+  stderrFile?: string;
   triggeredBy: "manual" | "webhook";
   createdAt: string;
   startedAt?: string;
