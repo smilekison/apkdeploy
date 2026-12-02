@@ -5,6 +5,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ANDROID_SDK_ROOT=/opt/android-sdk \
     JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
     GRADLE_USER_HOME=/data/cache/gradle \
+    GRADLE_OPTS="-Xmx1536m -XX:MaxMetaspaceSize=512m -Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process" \
     npm_config_cache=/data/cache/npm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
