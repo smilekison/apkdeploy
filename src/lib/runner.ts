@@ -99,6 +99,7 @@ async function execute(record: BuildRecord, workspace: string): Promise<void> {
     PATH: process.env.PATH || "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     HOME: home,
     LANG: "C.UTF-8",
+    NODE_ENV: "production",
     CI: "1",
     GRADLE_USER_HOME: path.join(config.dataDir, "cache", "gradle"),
     npm_config_cache: path.join(config.dataDir, "cache", "npm"),
